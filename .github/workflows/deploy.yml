@@ -1,0 +1,53 @@
+name: Deploy AI Greenhouse to VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-ai-greenhouse
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.VPS_SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Sync static files to VPS
+        run: |
+          rsync -avz --delete --delay-updates \
+            --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.wrangler/' \
+            --exclude='.assetsignore' \
+            --exclude='.gitignore' \
+            --exclude='.gitattributes' \
+            --exclude='.DS_Store' \
+            --exclude='worker.js' \
+            --exclude='wrangler.toml' \
+            --exclude='archive/' \
+            --exclude='README.md' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15" \
+            ./ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/var/www/ai-greenhouse/"
+
+      - name: Verify live deployment
+        run: |
+          curl -sfI --max-time 15 https://shctechclub.com/ai-greenhouse/ | head -n 5
+          curl -sfI --max-time 15 https://shctechclub.com/ai-greenhouse/download/BUILD_application_template.md | grep -iE '^(http/|content-type:|content-disposition:)'
